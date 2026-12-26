@@ -4,57 +4,51 @@
 [![rank](https://make.fun/badge/predicted-stocks-week-01/doudou-sky/steady-trend-basket/rank.svg)](https://make.fun/bounty/predicted-stocks-week-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=predicted-stocks-week-01)
 [![reward](https://make.fun/badge/predicted-stocks-week-01/doudou-sky/steady-trend-basket/reward.svg)](https://make.fun/bounty/predicted-stocks-week-01?utm_source=github&utm_medium=readme&utm_campaign=predicted-stocks-week-01)
 
+A low-drawdown US equities bot racing on predicted.gg for the make.fun
+predicted-stocks-week-01 bounty, scored by annualised MPPM (gamma=10),
+which punishes volatility and drawdown far more than it rewards raw
+return. The shape follows from the score: broad exposure, capped
+weights, trend scaling, hard stops, flat at the end.
+
 ## Strategy
 
-This bot is designed for the **Make.fun** competition: racing a live US equities bot on **predicted.gg** for 5 NYSE trading days (starting from $100,000). It ranks based on **Annualized MPPM (gamma=10)**.
-
-**Asset Allocation & Weights**
-- **Core:** SPY (20%), QQQ (20%)
-- **Tech:** NVDA (10%), AAPL (10%), MSFT (10%)
-- **Total Position Cap:** 70%
-
-**Trend Logic**
-- Compares **Today's VWAP** against **Previous Close**.
-- Scales positions based on trend strength:
-    - **Strong:** 1.0x weight
-    - **Medium:** 0.6x weight
-    - **Weak:** 0.25x weight
-
-**Risk Controls**
-- **SPY Weakness:** If SPY is weak, the global position size is halved.
-- **Intraday Stop:** Closes position for the day if intraday drawdown or a single-stock drop exceeds a threshold.
-- **Hard Stop:** Closes all positions immediately if the account drawdown exceeds **3%**.
-- **Final Day:** Closes all positions before the last trading day's close.
-
-## Why this shape
-
-The competition uses **MPPM (gamma=10)**, a metric that heavily penalizes volatility and drawdowns. Unlike strategies that chase high alpha through concentrated bets, this bot prioritizes **low drawdowns**, **diversification**, and **broad market exposure**. By relying on broad ETFs (SPY/QQQ) and limiting total exposure to 70%, we aim to survive the volatility penalty rather than maximize raw returns.
+- Caps: SPY 20%, QQQ 20%, NVDA/AAPL/MSFT 10% each, 70% invested max.
+- Every 5 minutes in the NYSE session, grade each symbol by price versus
+  today's VWAP and yesterday's close: strong 1.0, medium 0.6, weak 0.25.
+  Target weight is cap times grade; a weak SPY halves every target.
+- Rebalance only past a 0.8%-of-equity gap, one order at most 20% of
+  equity, at most 5 orders per cycle. The first build goes in two
+  batches (60%, then the rest), which also clears the ten-fill minimum.
+- Stops: down 2.5% from the intraday high or 3% below yesterday's close
+  sells the symbol and blocks rebuying that day. Equity under $97,000
+  liquidates everything. On the final day the book is flattened after
+  15:45 ET.
+- Every order is tagged `mf1.<commit8>.<n>` with a persistent counter.
 
 ## Files
 
-- **bot.py**: The live simulation bot. Uses Python standard library, fetches data from Yahoo Chart API, and places orders via Predicted.gg HTTP API. Reads `CT_API_KEY` from environment variables.
-- **main.py**: Competition entry point. Copies `PREDICTED.json` to the `/output/` directory.
-- **backtest.py**: Daily approximate backtester using a 3-day rolling window.
-- **PREDICTED.json**: Receipt binding file for the competition.
-- **LICENSE**: MIT License.
+- `strategy.py` — the live bot (stdlib only, Yahoo chart quotes,
+  predicted.gg orders, key from `CT_API_KEY`, never printed).
+- `main.py` — entrypoint; copies `PREDICTED.json` to `/output/`.
+- `research.py` — rolling 3-day backtest, no lookahead.
+- `binding.py` — places the far-away BTC-USD binding order and writes
+  `PREDICTED.json`.
+- `PREDICTED.json` — handle, binding order and receipt.
 
 ## Run
 
-**Prerequisites**: Set the required environment variables.
-
-**Command:**
 ```bash
-CT_API_KEY=... COMMIT8=<commit前8位> FINAL_DAY=2026-12-30 python3 bot.py
+CT_API_KEY=... COMMIT8=<first 8 of entry commit> FINAL_DAY=2026-12-30 \
+  python3 strategy.py
 ```
 
-**Environment Variables:**
-- `CT_API_KEY` (Required): Your API key for the execution platform.
-- `COMMIT8` (Required): The first 8 characters of your git commit hash.
-- `FINAL_DAY` (Required): The closing date of the competition (e.g., 2026-12-30).
-- `DRY_RUN` (Optional): Set to `1` to run in dry-run mode (simulation only, no real orders).
+`DRY_RUN=1` prints orders instead of placing them.
 
-## Risk notes
+## Honest notes
 
-- **Simulation Only:** This is a simulated environment with no real money involved.
-- **Backtesting Limits:** Historical backtest results do not guarantee future performance.
-- **Luck Factor:** Given the short 3-day window and high volatility of the MPPM metric, results are significantly influenced by short-term market luck.
+Backtest (past two years, 493 rolling 3-day windows, daily
+approximation): mean +0.04%, median -0.02%, 47.9% of windows positive,
+MPPM above zero in 47.5%, worst window -4.42%, mean max drawdown
+0.51%. Over three trading
+days the market's direction dominates; this is a survival-shaped entry,
+not a promise. Simulated money only.
